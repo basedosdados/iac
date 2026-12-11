@@ -1,0 +1,135 @@
+# helm upgrade -i -n observability -f values.yaml --version <VERSAO_FIXADA> span-archiver jaegertracing/jaeger
+#
+# NÃO é um Jaeger de verdade (sem storage de consulta, sem UI, sem
+# jaeger_query/Badger) — só um OTel Collector genérico recebendo OTLP e
+# gravando os spans brutos num arquivo rotacionado, sem indexar nada.
+# Isso elimina o vetor de OOM que vinha do jaeger_query/Badger precisando
+# manter um índice em memória (ver ftwca/investigacoes/iac, novembro/2026).
+# Pra investigar um pico: baixar o arquivo relevante (kubectl cp) e
+# reimportar localmente num Jaeger real (docker-compose), usando um
+# collector com `receiver: otlpjsonfile` lendo o arquivo e `exporter: otlp`
+# apontando pro Jaeger local — nunca mais indexando em produção.
+#
+# Release NOVO, em paralelo ao release antigo "jaeger" (que continua de
+# pé, intacto, com seu próprio PVC jaeger-badger-storage) — estratégia de
+# corte em duas etapas pra zero gap de captura de spans:
+#   1. Sobe esse release (span-archiver) com PVC próprio, novo. Os dois
+#      releases coexistem, nada é apagado.
+#   2. Só depois de confirmar que o backend já foi redeployado em
+#      produção apontando pra span-archiver.observability.svc.cluster.local
+#      (charts/basedosdados-api/values.yaml, jaegerEndpoint — PR próprio,
+#      segue o fluxo de 3 PRs dev/staging/main), decomissiona o release
+#      antigo: `helm uninstall jaeger` + `kubectl delete pvc
+#      jaeger-badger-storage`.
+# Ver ftwca/investigacoes/iac pro histórico completo e o estado desse corte.
+#
+# Aplicar pvc.yaml ANTES do helm upgrade: kubectl apply -f pvc.yaml.
+
+nameOverride: span-archiver
+
+jaeger:
+  replicas: 1
+
+  # Imagem genérica do OTel Collector (mesma família que já roda como
+  # sidecar em cada pod do backend) — a distribuição "jaeger" (mesmo a
+  # oficial) não inclui o componente `file` exporter usado abaixo
+  # (confirmado via `jaeger validate`: exporters disponíveis nela são só
+  # debug/otlp*/jaeger_storage_exporter/kafka/prometheus/nop).
+  image:
+    repository: otel/opentelemetry-collector-contrib
+    tag: 0.111.0
+
+  # `requests` é o que reserva de verdade no nó; `limits` é só o teto —
+  # `memory_limiter` abaixo é calibrado pra não chegar perto dele.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  ingress:
+    enabled: false
+
+  service:
+    type: ClusterIP
+    # Porta de métricas internas do coletor (telemetry.metrics no
+    # userconfig abaixo) já exposta por padrão pelo chart como
+    # "internal-metrics" (8888) — raspada pelo servicemonitor.yaml.
+
+  extraVolumes:
+  - name: archive-storage
+    persistentVolumeClaim:
+      claimName: span-archiver-storage
+
+  extraVolumeMounts:
+  - name: archive-storage
+    mountPath: /archive
+
+# Sobrescreve por completo a config do coletor (não é merge). Pipeline
+# único: recebe OTLP, aplica o mesmo memory_limiter/batch já calibrados
+# antes, e só grava em arquivo — sem jaeger_storage/jaeger_query/Badger.
+userconfig:
+  service:
+    extensions: [health_check]
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [file]
+    telemetry:
+      resource:
+        service.name: span-archiver
+      metrics:
+        level: detailed
+        readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+      logs:
+        level: info
+
+  extensions:
+    # O chart espera o probe em /status na 13133 (livenessProbe/
+    # readinessProbe hardcoded) — `health_check` é a extensão genérica
+    # do otelcol-contrib (`healthcheckv2`, usada antes, só existe na
+    # distribuição "jaeger", não nessa imagem).
+    health_check:
+      endpoint: 0.0.0.0:13133
+      path: /status
+
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+  processors:
+    memory_limiter:
+      check_interval: 100ms
+      limit_mib: 300
+      spike_limit_mib: 80
+    batch:
+
+  exporters:
+    # Escreve em /archive (PVC novo, span-archiver-storage) — o
+    # podSecurityContext default do chart (runAsUser/runAsGroup/fsGroup
+    # 10001) já cobre a criação do diretório num PVC novo e vazio, mesmo
+    # comportamento confirmado antes no PVC original do Badger.
+    #
+    # Sem compression: o `receiver: otlpjsonfile` usado pra reimportar
+    # localmente só lê JSON sem compressão (não confirmado que ele leia
+    # zstd). max_backups calibrado com dado real medido em produção
+    # (~2,5GB/dia em tráfego normal, 2026-12-11) pra sustentar os 7 dias.
+    file:
+      path: /archive/spans.json
+      rotation:
+        max_megabytes: 100
+        max_days: 7
+        max_backups: 200
+      format: json
