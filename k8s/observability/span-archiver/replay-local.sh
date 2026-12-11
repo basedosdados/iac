@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Baixa os spans gravados em produção (namespace observability, PVC
-# jaeger-badger-storage) e sobe um Jaeger local com os dados pra investigar.
+# span-archiver-storage) e sobe um Jaeger local com os dados pra investigar.
 # Passe um número de horas (ex: 24) pra baixar só essa janela — bem mais
-# rápido que o default (todos os ~3 dias de retenção). De qualquer forma,
+# rápido que o default (todos os ~7 dias de retenção). De qualquer forma,
 # use o lookback da UI do Jaeger local (ex: "Last 24h") pra focar na
 # janela exata que importa.
 #
@@ -12,7 +12,7 @@
 #
 # Uso: ./replay-local.sh [horas_atras]
 #   Sem argumento: baixa todos os spans*.json presentes no PVC (pode ser
-#   ~3 dias de dados, lento). Com argumento (ex: 24): baixa só os arquivos
+#   ~7 dias de dados, lento). Com argumento (ex: 24): baixa só os arquivos
 #   cujo timestamp no nome cai dentro dessa janela, mais o spans.json atual
 #   (sempre incluído, tem os dados mais recentes).
 set -euo pipefail
@@ -45,10 +45,10 @@ if [ "$REMAINING" -ne 0 ]; then
   echo "aviso: $REMAINING arquivo(s) não foram removidos de $DATA_DIR/spans — pode haver algo com o diretório montado" >&2
 fi
 
-echo "== achando o pod do jaeger =="
-POD="$(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/name=jaeger -o jsonpath='{.items[0].metadata.name}')"
+echo "== achando o pod do span-archiver =="
+POD="$(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/name=span-archiver -o jsonpath='{.items[0].metadata.name}')"
 if [ -z "$POD" ]; then
-  echo "nenhum pod jaeger rodando em $NAMESPACE" >&2
+  echo "nenhum pod span-archiver rodando em $NAMESPACE" >&2
   exit 1
 fi
 echo "pod: $POD"
@@ -61,7 +61,7 @@ cat > "$TMP/ephemeral-patch.json" <<EOF
       "name": "$EPHEMERAL_NAME",
       "image": "busybox:1.36",
       "command": ["sh", "-c", "sleep 600"],
-      "volumeMounts": [{"name": "badger-storage", "mountPath": "/badger", "readOnly": true}]
+      "volumeMounts": [{"name": "archive-storage", "mountPath": "/archive", "readOnly": true}]
     }]
   }
 }
@@ -85,9 +85,9 @@ echo "== listando spans*.json no PVC =="
 # comparando o timestamp embutido no nome do arquivo (ISO 8601, ordena
 # certo como string): spans-2026-11-23T17-49-09.241.json.
 ALL_FILES="$(kubectl exec -n "$NAMESPACE" "$POD" -c "$EPHEMERAL_NAME" -- \
-  find /badger -maxdepth 1 -name 'spans*.json' 2>/dev/null)"
+  find /archive -maxdepth 1 -name 'spans*.json' 2>/dev/null)"
 if [ -z "$ALL_FILES" ]; then
-  echo "nenhum arquivo de spans encontrado em /badger" >&2
+  echo "nenhum arquivo de spans encontrado em /archive" >&2
   exit 1
 fi
 
