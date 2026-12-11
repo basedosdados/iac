@@ -8,9 +8,7 @@
 #
 # Não para o pod em produção: anexa um container efêmero com o mesmo
 # volume montado (GCE PD é ReadWriteOnce, não aceita um segundo pod
-# montando o mesmo disco). Ver
-# ftwca/investigacoes/iac/jaeger-vira-arquivador-de-spans-2026-11-22.md
-# pro contexto completo.
+# montando o mesmo disco).
 #
 # Uso: ./replay-local.sh [horas_atras]
 #   Sem argumento: baixa todos os spans*.json presentes no PVC (pode ser

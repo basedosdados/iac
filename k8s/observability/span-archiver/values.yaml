@@ -4,8 +4,7 @@
 # jaeger_query/Badger) — só um OTel Collector genérico recebendo OTLP e
 # gravando os spans brutos num arquivo rotacionado, sem indexar nada.
 # Isso elimina o vetor de OOM que vinha do jaeger_query/Badger precisando
-# manter um índice em memória (ver ftwca/investigacoes/iac, novembro/2026).
-# Pra investigar um pico: baixar o arquivo relevante (kubectl cp) e
+# manter um índice em memória. Pra investigar um pico: baixar o arquivo relevante (kubectl cp) e
 # reimportar localmente num Jaeger real (docker-compose), usando um
 # collector com `receiver: otlpjsonfile` lendo o arquivo e `exporter: otlp`
 # apontando pro Jaeger local — nunca mais indexando em produção.
@@ -21,7 +20,6 @@
 #      segue o fluxo de 3 PRs dev/staging/main), decomissiona o release
 #      antigo: `helm uninstall jaeger` + `kubectl delete pvc
 #      jaeger-badger-storage`.
-# Ver ftwca/investigacoes/iac pro histórico completo e o estado desse corte.
 #
 # Aplicar pvc.yaml ANTES do helm upgrade: kubectl apply -f pvc.yaml.
 
