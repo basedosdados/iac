@@ -9,19 +9,16 @@
 # collector com `receiver: otlpjsonfile` lendo o arquivo e `exporter: otlp`
 # apontando pro Jaeger local — nunca mais indexando em produção.
 #
-# Release NOVO, em paralelo ao release antigo "jaeger" (que continua de
-# pé, intacto, com seu próprio PVC jaeger-badger-storage) — estratégia de
-# corte em duas etapas pra zero gap de captura de spans:
-#   1. Sobe esse release (span-archiver) com PVC próprio, novo. Os dois
-#      releases coexistem, nada é apagado.
-#   2. Só depois de confirmar que o backend já foi redeployado em
-#      produção apontando pra span-archiver.observability.svc.cluster.local
-#      (charts/basedosdados-api/values.yaml, jaegerEndpoint — PR próprio,
-#      segue o fluxo de 3 PRs dev/staging/main), decomissiona o release
-#      antigo: `helm uninstall jaeger` + `kubectl delete pvc
-#      jaeger-badger-storage`.
-#
-# Aplicar pvc.yaml ANTES do helm upgrade: kubectl apply -f pvc.yaml.
+# Troca direta do release "jaeger" (não dá pra rodar os dois em paralelo
+# no mesmo namespace — o chart cria um ConfigMap de nome fixo
+# "user-config", sem o nome do release, e os dois releases colidem nele).
+# `helm uninstall jaeger` antes deste `helm upgrade -i`. PVC
+# span-archiver-storage (ver pvc.yaml) está vinculado via volumeName ao
+# mesmo PV físico do antigo jaeger-badger-storage — dado preservado, só
+# o nome do objeto PVC mudou (reclaimPolicy Retain + claimRef limpo antes
+# de recriar). Janela sem captura de spans entre o uninstall e o backend
+# (charts/basedosdados-api/values.yaml, jaegerEndpoint) chegar em
+# produção de verdade — aceito.
 
 nameOverride: span-archiver
 
@@ -115,10 +112,10 @@ userconfig:
     batch:
 
   exporters:
-    # Escreve em /archive (PVC novo, span-archiver-storage) — o
-    # podSecurityContext default do chart (runAsUser/runAsGroup/fsGroup
-    # 10001) já cobre a criação do diretório num PVC novo e vazio, mesmo
-    # comportamento confirmado antes no PVC original do Badger.
+    # Escreve em /archive (PVC span-archiver-storage, mesmo PV físico de
+    # antes) — o podSecurityContext default do chart (runAsUser/
+    # runAsGroup/fsGroup 10001) já bate com o dono do diretório, herdado
+    # de quando era storage Badger.
     #
     # Sem compression: o `receiver: otlpjsonfile` usado pra reimportar
     # localmente só lê JSON sem compressão (não confirmado que ele leia

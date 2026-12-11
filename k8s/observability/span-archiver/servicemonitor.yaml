@@ -1,23 +1,28 @@
-# Manifesto avulso (kubectl apply, não faz parte do helm release do
-# jaeger) — faz o Prometheus Operator já instalado no cluster
+# Manifesto avulso (kubectl apply, não faz parte do helm release) —
+# faz o Prometheus Operator já instalado no cluster
 # (prometheus-kube-prometheus-operator, namespace observability)
 # raspar as métricas internas do coletor (memory_limiter, fila do
 # exportador etc.) na porta "internal-metrics" (8888), já exposta por
 # padrão pelo chart. O operador só observa ServiceMonitor com o label
 # `release: prometheus` (confirmado via
 # `kubectl get prometheus -o yaml` -> serviceMonitorSelector).
+#
+# Recurso novo e separado do ServiceMonitor "jaeger" antigo (que
+# continua de pé até o release antigo ser decomissionado). Os dois
+# labels batem com nameOverride: span-archiver no values.yaml (sem ele,
+# app.kubernetes.io/name ficaria "jaeger", vindo do nome do chart).
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: jaeger
+  name: span-archiver
   namespace: observability
   labels:
     release: prometheus
 spec:
   selector:
     matchLabels:
-      app.kubernetes.io/name: jaeger
-      app.kubernetes.io/instance: jaeger
+      app.kubernetes.io/name: span-archiver
+      app.kubernetes.io/instance: span-archiver
   namespaceSelector:
     matchNames:
     - observability

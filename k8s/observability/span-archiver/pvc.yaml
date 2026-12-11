@@ -1,19 +1,17 @@
-# Manifesto avulso (kubectl apply, não faz parte do helm release do
-# jaeger) — disco onde o coletor grava os spans*.json rotacionados (ver
-# values.yaml: não é mais storage Badger, só arquivo bruto pra replay
-# local sob demanda). Nome ficou "jaeger-badger-storage" por já estar em
-# uso (claimName referenciado no values.yaml) — renomear exigiria recriar
-# o PVC, fora de escopo aqui. 50Gi, custo estimado ~$2/mês
-# (storageClassName: standard).
+# Manifesto avulso (kubectl apply, não faz parte do helm release) — PVC
+# vinculado explicitamente (volumeName) ao PV pré-existente, herdado do
+# antigo jaeger-badger-storage (reclaimPolicy mudada pra Retain e
+# claimRef limpo antes, pra preservar o disco/dado sem recriar nada).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: jaeger-badger-storage
+  name: span-archiver-storage
   namespace: observability
 spec:
   accessModes:
   - ReadWriteOnce
   storageClassName: standard
+  volumeName: pvc-09293617-2023-4b44-a3bf-2974ba49f742
   resources:
     requests:
       storage: 50Gi
