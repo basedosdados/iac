@@ -1133,8 +1133,6 @@ grafana:
   ## a partir de um Secret já existente no namespace (criado manualmente,
   ## nunca versionado em texto claro). Usado pelo contact point em
   ## `alerting` abaixo via interpolação `$DISCORD_WEBHOOK_URL`.
-  ## Ver ftwca/investigacoes/backend/observabilidade-cpu-api-prod-proposta.md
-  ## para o passo a passo completo (criação do Secret, deploy, validação).
   envValueFrom:
     DISCORD_WEBHOOK_URL:
       secretKeyRef:
@@ -1262,8 +1260,6 @@ grafana:
           annotations:
             summary: CPU do api-prod sustentada acima de 70% do limite por 2+ minutos
             description: |
-              Ver o incidente recorrente documentado em
-              ftwca/investigacoes/backend/incidente-api-prod-flow-failed-webhook-loop-2026-11-04.md.
               Próximos passos: kubectl top pod, verificar logs, considerar
               profiling (Cloud Profiler / py-spy) enquanto o pico durar.
           labels:
