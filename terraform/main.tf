@@ -95,4 +95,5 @@ module "iam" {
   project_id                      = var.project_id
   role_iam_workload_identity_user = var.role_iam_workload_identity_user
   gsa_cloudsql_account_id         = var.gsa_cloudsql_account_id
+  gsa_metabase_backup_account_id  = var.gsa_metabase_backup_account_id
 }
