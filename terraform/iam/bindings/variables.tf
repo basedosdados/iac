@@ -9,3 +9,7 @@ variable "role_iam_workload_identity_user" {
 variable "gsa-cloudsql" {
   description = "GSA Cloud SQL"
 }
+
+variable "gsa-metabase-backup" {
+  description = "GSA Metabase Postgres backup"
+}

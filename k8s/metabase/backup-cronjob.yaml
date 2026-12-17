@@ -1,0 +1,50 @@
+# CronJob de backup do banco interno do Metabase (Postgres 17 dentro do
+# cluster, desde o corte de produção de 17/12 — iac#168), substituindo o
+# backup automático que a instância Cloud SQL dava de graça. Lê a mesma
+# DB_CONNECTION_URI que o próprio Metabase usa (Secret
+# metabase-postgres-secrets) — se essa conexão mudar de novo no futuro,
+# o backup acompanha automaticamente, sem precisar editar este arquivo.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: metabase-postgres-backup
+  namespace: metabase
+spec:
+  schedule: 0 3 * * *
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          serviceAccountName: metabase-backup
+          restartPolicy: OnFailure
+          volumes:
+          - name: dump
+            emptyDir: {}
+          initContainers:
+          - name: pg-dump
+            image: postgres:17
+            env:
+            - name: DB_CONNECTION_URI
+              valueFrom:
+                secretKeyRef:
+                  name: metabase-postgres-secrets
+                  key: DB_CONNECTION_URI
+            command: [/bin/sh, -c]
+            args:
+            - set -e; pg_dump "$DB_CONNECTION_URI" | gzip > /dump/metabase-backup-$(date +%F).sql.gz
+            volumeMounts:
+            - name: dump
+              mountPath: /dump
+          containers:
+          - name: upload
+            image: google/cloud-sdk:slim
+            command: [/bin/sh, -c]
+            args:
+            - gcloud storage cp /dump/*.sql.gz gs://basedosdados-database-sql-dumps/
+            volumeMounts:
+            - name: dump
+              mountPath: /dump

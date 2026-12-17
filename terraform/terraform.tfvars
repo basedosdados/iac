@@ -40,4 +40,5 @@ dynamic_pool_node_preemptible = true
 # IAM
 ############################################################################
 gsa_cloudsql_account_id         = "gsa-cloudsql"
+gsa_metabase_backup_account_id  = "gsa-metabase-backup"
 role_iam_workload_identity_user = "roles/iam.workloadIdentityUser"
