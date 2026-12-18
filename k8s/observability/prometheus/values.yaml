@@ -1043,6 +1043,13 @@ grafana:
 
     disable_login_form: true
 
+    ## Define o dashboard "Base dos Dados / Capacidade do Cluster" como home —
+    ## o sidecar monta cada dashboard provisionado em /tmp/dashboards/<arquivo>.json
+    ## dentro do pod (confirmado via kubectl exec), então o caminho abaixo é
+    ## estável independente do uid.
+    dashboards:
+      default_home_dashboard_path: /tmp/dashboards/capacidade-cluster.json
+
   sidecar:
     dashboards:
       enabled: true
@@ -1202,6 +1209,39 @@ grafana:
             message: |
               {{ `{{ template "alerta_cpu_discord" . }}` }}
 
+      - orgId: 1
+        name: discord-alertas-capacidade
+        receivers:
+        - uid: fg7lowta0epdsd
+          type: discord
+          settings:
+            url: $DISCORD_WEBHOOK_URL
+            use_discord_username: true
+            title: 'Cluster: capacidade'
+            message: |
+              **{{ `{{ .Status }}` }}**
+
+              {{ `{{ range .Alerts }}` }}{{ `{{ .Annotations.summary }}` }}
+
+              {{ `{{ .Annotations.description }}` }}
+
+              🔗 [Ver no Grafana]({{ `{{ .GeneratorURL }}` }}) · 🔕 [Silenciar]({{ `{{ .SilenceURL }}` }})
+              {{ `{{ end }}` }}
+
+      - orgId: 1
+        name: discord-alertas-tasks-backend
+        receivers:
+        - uid: ag7ltsc27mtxce
+          type: discord
+          settings:
+            url: $DISCORD_WEBHOOK_URL
+            use_discord_username: false
+            message: |
+              **Falha em task agendada do backend**
+              {{ `{{ range .Alerts }}` }}- `{{ `{{ .Labels.task_name }}` }}`
+              {{ `{{ end }}` }}
+              Dashboard: https://grafana.basedosdados.org/d/bfes9uxn3b8qob/base-dos-dados-backend-analise?orgId=1
+
     policies.yaml:
       apiVersion: 1
       policies:
@@ -1269,6 +1309,259 @@ grafana:
           labels:
             severity: warning
             service: api-prod
+
+      - orgId: 1
+        name: cluster_capacity
+        folder: Alertas de Infraestrutura
+        interval: 1m
+        rules:
+        - uid: dg7lowtl3ygowe
+          title: 'Cluster: memória em uso acima de 90%'
+          condition: C
+          for: 5m
+          noDataState: OK
+          execErrState: Error
+          data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              expr: 100 * (1 - sum(node_memory_MemAvailable_bytes) / sum(node_memory_MemTotal_bytes))
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+              - evaluator:
+                  type: gt
+                  params: [90]
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+          annotations:
+            summary: Memória em uso no cluster passou de 90% da capacidade total — pode não sobrar espaço pra subir novos deploys.
+            description: |
+              Abra o dashboard "Base dos Dados / Capacidade do Cluster" no Grafana pra
+              ver quais pods/namespaces estão consumindo mais memória, e avalie reduzir
+              algum workload ou provisionar mais um nó.
+          labels:
+            severity: warning
+            service: cluster-capacidade
+          notification_settings:
+            receiver: discord-alertas-capacidade
+
+        - uid: cg7lzdufumrr4b
+          title: 'Cluster: CPU comprometido (requests) acima de 90%'
+          condition: C
+          for: 5m
+          noDataState: OK
+          execErrState: Error
+          data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              expr: 100 * sum(namespace_cpu:kube_pod_container_resource_requests:sum) / sum(kube_node_status_allocatable{resource="cpu"})
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              type: threshold
+              expression: B
+              conditions:
+              - evaluator:
+                  type: gt
+                  params: [90]
+                operator:
+                  type: and
+                query:
+                  params: [C]
+                reducer:
+                  type: last
+                  params: []
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+          annotations:
+            summary: CPU comprometido (requests vs. alocável) do cluster está acima de 90% — pode não sobrar espaço de CPU pra novos deploys.
+          notification_settings:
+            receiver: discord-alertas-capacidade
+
+        - uid: fg7lzduiz07b4a
+          title: 'Cluster: memória comprometida (requests) acima de 90%'
+          condition: C
+          for: 5m
+          noDataState: OK
+          execErrState: Error
+          data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              expr: 100 * sum(namespace_memory:kube_pod_container_resource_requests:sum) / sum(kube_node_status_allocatable{resource="memory"})
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              type: threshold
+              expression: B
+              conditions:
+              - evaluator:
+                  type: gt
+                  params: [90]
+                operator:
+                  type: and
+                query:
+                  params: [C]
+                reducer:
+                  type: last
+                  params: []
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+          annotations:
+            summary: Memória comprometida (requests vs. alocável) do cluster está acima de 90% — pode não sobrar espaço de memória pra novos deploys.
+          notification_settings:
+            receiver: discord-alertas-capacidade
+
+      - orgId: 1
+        name: backend_task_health
+        folder: Alertas de Infraestrutura
+        interval: 1m
+        rules:
+        - uid: eg7ltsc8xuzgge
+          title: 'Backend: task agendada falhou (Unhandled exception)'
+          condition: C
+          for: 0s
+          noDataState: OK
+          execErrState: Error
+          data:
+          - refId: A
+            queryType: instant
+            datasourceUid: lokiuid
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              datasource:
+                type: loki
+                uid: lokiuid
+              queryType: instant
+              ## O `line_format "{{.text}}"` do LogQL usa `{{ }}`, que o Helm
+              ## interpretaria como template dele — por isso só esse trechinho
+              ## vai dentro de uma string crua do Helm (`{{ \`{{.text}}\` }}`).
+              ## O backtick que delimita a regex do `regexp` do LogQL fica fora
+              ## de qualquer `{{ }}`, como texto puro — por isso não dá pra
+              ## envolver a expressão inteira numa única string crua (Go não
+              ## permite escapar backtick dentro de uma string crua).
+              expr: |
+                sum by (task_name) (count_over_time({app="api-prod"} |= "Unhandled exception in task" | json | line_format "{{ `{{.text}}` }}" | regexp `tasks\.py", line \d+, in (?P<task_name>audit_google_group_task|update_search_index_task|rebuild_search_index_task|update_table_metadata_task|update_page_views_task|export_catalog_task|check_links_task|get_monitor_availability|sync_database_with_prod|check_for_updates_and_send_emails)` | task_name != "" [5m]))
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              type: threshold
+              expression: B
+              conditions:
+              - evaluator:
+                  type: gt
+                  params: [0]
+                operator:
+                  type: and
+                query:
+                  params: [C]
+                reducer:
+                  type: last
+                  params: []
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+          annotations:
+            summary: |
+              A task agendada `{{ `{{ $labels.task_name }}` }}` falhou com exceção não tratada nos últimos 5 minutos.
+          notification_settings:
+            receiver: discord-alertas-tasks-backend
 
   ## Passed to grafana subchart and used by servicemonitor below
   ##
