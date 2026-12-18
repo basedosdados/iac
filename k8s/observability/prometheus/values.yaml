@@ -1032,6 +1032,10 @@ grafana:
     autoMount: true
 
   grafana.ini:
+    server:
+      domain: grafana.basedosdados.org
+      root_url: https://grafana.basedosdados.org
+
     auth.anonymous:
       enabled: true
       org_name: Main Org.
