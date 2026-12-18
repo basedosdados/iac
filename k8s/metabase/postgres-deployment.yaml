@@ -1,0 +1,64 @@
+# Postgres do banco interno do Metabase, rodando dentro do próprio cluster
+# (namespace metabase), em vez da instância Cloud SQL compartilhada.
+#
+# Decisão (17/12): Metabase v0.64.12 exige Postgres 14+; a instância Cloud SQL
+# compartilhada está em Postgres 13 e hospeda outros serviços (backend,
+# chatbot, prefect3, id_basedosdados) — um upgrade in-place dela afetaria
+# todos simultaneamente. Optamos por um Postgres dedicado dentro do cluster:
+# aumento de recurso pequeno (~500m CPU / ~1Gi RAM) e desacopla o Metabase
+# de uma dependência histórica desnecessária. Versão 17 (não a 14 mínima)
+# porque não tem diferença de custo/recurso entre versões — só de tempo de
+# suporte (14 já está no fim do próprio suporte agora).
+#
+# Trade-off: sem backup automático nativo (ao contrário do Cloud SQL) —
+# mitigado pelo CronJob de backup em backup-cronjob.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metabase-postgres
+  namespace: metabase
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: metabase-postgres
+  template:
+    metadata:
+      labels:
+        app: metabase-postgres
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:17
+        ports:
+        - containerPort: 5432
+        envFrom:
+        - secretRef:
+            name: metabase-postgres-credentials
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/postgresql/data
+          subPath: pgdata
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: '1'
+            memory: 2Gi
+        readinessProbe:
+          exec:
+            command: [pg_isready, -U, metabase]
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        livenessProbe:
+          exec:
+            command: [pg_isready, -U, metabase]
+          initialDelaySeconds: 30
+          periodSeconds: 10
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: metabase-postgres-data
